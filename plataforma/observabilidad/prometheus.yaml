@@ -1,0 +1,22 @@
+global:
+  scrape_interval: 10s
+
+scrape_configs:
+  - job_name: "ms-catalogo"
+    static_configs:
+      - targets: ["ms-catalogo:8001"]
+  - job_name: "ms-inventario"
+    static_configs:
+      - targets: ["ms-inventario-1:8002", "ms-inventario-2:8012", "ms-inventario-3:8022"]
+  - job_name: "ms-pagos"
+    static_configs:
+      - targets: ["ms-pagos:8004"]
+  - job_name: "ms-pedidos"
+    static_configs:
+      - targets: ["ms-pedidos:8003"]
+  - job_name: "bff-web"
+    static_configs:
+      - targets: ["bff-web:8080"]
+  - job_name: "ms-confiabilidad"
+    static_configs:
+      - targets: ["ms-confiabilidad:8005"]
