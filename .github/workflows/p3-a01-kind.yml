@@ -3,6 +3,13 @@ name: Parcial 3 · A01 en kind
 on:
   push:
     branches: ['feat/p3-A01-*']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'servicios/ms-catalogo/**'
+      - 'k8s/**'
+      - 'scripts/p3-*.ps1'
+      - '.github/workflows/p3-a01-kind.yml'
   workflow_dispatch:
 
 permissions:
