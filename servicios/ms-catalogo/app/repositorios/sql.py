@@ -1,7 +1,8 @@
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, TypedDict
 
 from sqlalchemy import event, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Field, Session, SQLModel, col, create_engine, func, select
 
@@ -20,7 +21,16 @@ class ProductoTabla(SQLModel, table=True):
     activo: bool = Field(default=True, index=True)
 
 
-SEMILLA = [
+class DatosSemilla(TypedDict):
+    sku: str
+    nombre: str
+    descripcion: str
+    categoria: str
+    precio: float
+    activo: bool
+
+
+SEMILLA: list[DatosSemilla] = [
     {
         "sku": "CAF-001",
         "nombre": "Cafe de Origen Colombiano 500g",
@@ -31,9 +41,21 @@ SEMILLA = [
     }
 ]
 
+# Identificador fijo del arranque de catálogo dentro de esta base de datos.
+BLOQUEO_ARRANQUE = 70673001
+
 
 class RepositorioCatalogo(Protocol):
-    def listar(self, categoria, q, precio_min, precio_max, incluir_inactivos, limite, desplazamiento) -> tuple[list[ProductoTabla], int]: ...
+    def listar(
+        self,
+        categoria,
+        q,
+        precio_min,
+        precio_max,
+        incluir_inactivos,
+        limite,
+        desplazamiento,
+    ) -> tuple[list[ProductoTabla], int]: ...
     def obtener(self, sku: str, incluir_inactivos: bool = False) -> ProductoTabla: ...
     def crear(self, datos: dict) -> ProductoTabla: ...
     def reemplazar(self, sku: str, datos: dict) -> ProductoTabla: ...
@@ -54,14 +76,30 @@ def crear_motor(url: str):
         else:
             ruta = url.replace("sqlite:///", "", 1)
             Path(ruta).parent.mkdir(parents=True, exist_ok=True)
+    elif url.startswith("postgresql"):
+        kw = {
+            "pool_pre_ping": True,
+            "pool_timeout": 3,
+            "connect_args": {
+                "connect_timeout": 3,
+                "options": "-c statement_timeout=4000",
+            },
+        }
     motor = create_engine(url, **kw)
     if es_sqlite:
+
         @event.listens_for(motor, "connect")
         def _pragmas(conexion, _):
             cur = conexion.cursor()
             cur.execute("PRAGMA busy_timeout=5000")
             cur.close()
-    SQLModel.metadata.create_all(motor)
+
+    with motor.begin() as conexion:
+        if motor.dialect.name == "postgresql":
+            conexion.execute(
+                text("SELECT pg_advisory_xact_lock(:id)"), {"id": BLOQUEO_ARRANQUE}
+            )
+        SQLModel.metadata.create_all(conexion)
     return motor
 
 
@@ -73,6 +111,10 @@ class RepositorioCatalogoSQL:
 
     def _sembrar(self) -> None:
         with Session(self._motor) as s:
+            if self._motor.dialect.name == "postgresql":
+                s.execute(
+                    text("SELECT pg_advisory_xact_lock(:id)"), {"id": BLOQUEO_ARRANQUE}
+                )
             if s.exec(select(func.count()).select_from(ProductoTabla)).one() == 0:
                 for item in SEMILLA:
                     s.add(ProductoTabla(**item))
@@ -80,15 +122,26 @@ class RepositorioCatalogoSQL:
 
     def ping(self) -> None:
         with Session(self._motor) as s:
-            s.exec(text("SELECT 1"))
+            s.connection().exec_driver_sql("SELECT 1")
 
     def contar_activos(self) -> int:
         with Session(self._motor) as s:
             return s.exec(
-                select(func.count()).select_from(ProductoTabla).where(ProductoTabla.activo == True)  # noqa: E712
+                select(func.count())
+                .select_from(ProductoTabla)
+                .where(ProductoTabla.activo == True)
             ).one()
 
-    def listar(self, categoria, q, precio_min, precio_max, incluir_inactivos, limite, desplazamiento):
+    def listar(
+        self,
+        categoria,
+        q,
+        precio_min,
+        precio_max,
+        incluir_inactivos,
+        limite,
+        desplazamiento,
+    ):
         with Session(self._motor) as s:
             consulta = select(ProductoTabla)
             if categoria:
@@ -100,9 +153,13 @@ class RepositorioCatalogoSQL:
             if precio_max is not None:
                 consulta = consulta.where(ProductoTabla.precio <= precio_max)
             if not incluir_inactivos:
-                consulta = consulta.where(ProductoTabla.activo == True)  # noqa: E712
+                consulta = consulta.where(ProductoTabla.activo == True)
             total = s.exec(select(func.count()).select_from(consulta.subquery())).one()
-            filas = s.exec(consulta.order_by(ProductoTabla.sku).offset(desplazamiento).limit(limite)).all()
+            filas = s.exec(
+                consulta.order_by(ProductoTabla.sku)
+                .offset(desplazamiento)
+                .limit(limite)
+            ).all()
             return list(filas), total
 
     def obtener(self, sku: str, incluir_inactivos: bool = False) -> ProductoTabla:
@@ -118,7 +175,13 @@ class RepositorioCatalogoSQL:
                 raise ProductoDuplicado(datos["sku"])
             fila = ProductoTabla(**datos, activo=True)
             s.add(fila)
-            s.commit()
+            try:
+                s.commit()
+            except IntegrityError as error:
+                s.rollback()
+                if s.get(ProductoTabla, datos["sku"]) is not None:
+                    raise ProductoDuplicado(datos["sku"]) from error
+                raise
             s.refresh(fila)
             return fila
 
@@ -131,7 +194,7 @@ class RepositorioCatalogoSQL:
 
     def desactivar(self, sku: str) -> None:
         with Session(self._motor) as s:
-            fila = s.get(ProductoTabla, sku)
+            fila = s.get(ProductoTabla, sku, with_for_update=True)
             if fila is None or not fila.activo:
                 raise ProductoNoEncontrado(sku)
             fila.activo = False
@@ -140,7 +203,7 @@ class RepositorioCatalogoSQL:
 
     def restaurar(self, sku: str) -> ProductoTabla:
         with Session(self._motor) as s:
-            fila = s.get(ProductoTabla, sku)
+            fila = s.get(ProductoTabla, sku, with_for_update=True)
             if fila is None:
                 raise ProductoNoEncontrado(sku)
             if fila.activo:
@@ -153,7 +216,7 @@ class RepositorioCatalogoSQL:
 
     def _modificar(self, sku: str, cambios: dict) -> ProductoTabla:
         with Session(self._motor) as s:
-            fila = s.get(ProductoTabla, sku)
+            fila = s.get(ProductoTabla, sku, with_for_update=True)
             if fila is None or not fila.activo:
                 raise ProductoNoEncontrado(sku)
             for campo, valor in cambios.items():
@@ -178,7 +241,16 @@ class RepositorioCatalogoMemoria:
     def contar_activos(self) -> int:
         return sum(1 for p in self._datos.values() if p.activo)
 
-    def listar(self, categoria, q, precio_min, precio_max, incluir_inactivos, limite, desplazamiento):
+    def listar(
+        self,
+        categoria,
+        q,
+        precio_min,
+        precio_max,
+        incluir_inactivos,
+        limite,
+        desplazamiento,
+    ):
         items = list(self._datos.values())
         if categoria:
             items = [p for p in items if p.categoria == categoria]
@@ -233,7 +305,9 @@ class RepositorioCatalogoMemoria:
         return p
 
 
-def crear_repositorio(cfg: ConfiguracionCatalogo, sembrar: bool = True) -> RepositorioCatalogo:
+def crear_repositorio(
+    cfg: ConfiguracionCatalogo, sembrar: bool = True
+) -> RepositorioCatalogo:
     if cfg.tipo_repositorio == "sql":
         return RepositorioCatalogoSQL(crear_motor(cfg.url_bd), sembrar=sembrar)
     return RepositorioCatalogoMemoria(sembrar=sembrar)

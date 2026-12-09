@@ -9,6 +9,7 @@ class ConfiguracionCatalogo(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CATALOGO_", extra="ignore")
 
     servicio: str = "ms-catalogo"
+    replica: str = ""
     puerto: int = 8001
     entorno: Literal["local", "dev", "test", "prod"] = "local"
     nivel_log: str = "INFO"
@@ -17,7 +18,9 @@ class ConfiguracionCatalogo(BaseSettings):
     tipo_repositorio: Literal["memoria", "sql"] = "sql"
     url_bd: str = "sqlite:///./data/catalogo.db"
     seguridad_activa: bool = True
-    jwks_url: str = "http://localhost:8090/realms/mercadoandino/protocol/openid-connect/certs"
+    jwks_url: str = (
+        "http://localhost:8090/realms/mercadoandino/protocol/openid-connect/certs"
+    )
     emisor: str = "http://localhost:8090/realms/mercadoandino"
     audiencia: str = "mercadoandino-api"
     mamparo_max_concurrentes: int = Field(default=20, ge=1)

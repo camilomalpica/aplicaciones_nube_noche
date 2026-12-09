@@ -14,7 +14,7 @@ Credenciales = Annotated[HTTPAuthorizationCredentials | None, Depends(esquema)]
 _ANONIMO = Usuario("anonimo", "local", frozenset({"*"}))
 
 
-async def usuario_actual(cred: Credenciales) -> Usuario:
+def usuario_actual(cred: Credenciales) -> Usuario:
     if not get_configuracion().seguridad_activa:
         return _ANONIMO
     if cred is None:
@@ -37,9 +37,11 @@ UsuarioActual = Annotated[Usuario, Depends(usuario_actual)]
 
 
 def requiere_ambito(ambito: str) -> Callable[..., Usuario]:
-    async def verificador(usuario: UsuarioActual) -> Usuario:
+    def verificador(usuario: UsuarioActual) -> Usuario:
         if "*" not in usuario.ambitos and ambito not in usuario.ambitos:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, f"Se requiere el ambito {ambito}")
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, f"Se requiere el ambito {ambito}"
+            )
         return usuario
 
     return verificador

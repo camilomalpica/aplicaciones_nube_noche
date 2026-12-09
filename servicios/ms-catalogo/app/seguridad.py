@@ -28,7 +28,7 @@ def verificar_token(token: str) -> Usuario:
         algorithms=["RS256"],
         audience=cfg.audiencia,
         issuer=cfg.emisor,
-        options={"require": ["exp", "iat", "iss", "aud"]},
+        options={"require": ["exp", "iat", "iss", "aud", "sub"]},
     )
     return Usuario(
         sujeto=datos["sub"],

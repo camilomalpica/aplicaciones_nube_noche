@@ -35,14 +35,20 @@ def test_ambito_insuficiente_403(cliente, emisor):
     assert "catalogo:escribir" in r.json()["detail"]
 
 
-@pytest.mark.parametrize("kw", [{"expira_en": -10}, {"aud": "otra-api"}, {"algoritmo": "HS256"}])
+@pytest.mark.parametrize(
+    "kw", [{"expira_en": -10}, {"aud": "otra-api"}, {"algoritmo": "HS256"}]
+)
 def test_token_invalido_401(cliente, emisor, kw):
-    r = cliente.post(URL, json=PROD, headers=auth(emisor.token(ambitos="catalogo:escribir", **kw)))
+    r = cliente.post(
+        URL, json=PROD, headers=auth(emisor.token(ambitos="catalogo:escribir", **kw))
+    )
     assert r.status_code == 401
 
 
 def test_alg_none_rechazado(cliente, emisor):
-    r = cliente.post(URL, json=PROD, headers=auth(emisor.token_none("catalogo:escribir")))
+    r = cliente.post(
+        URL, json=PROD, headers=auth(emisor.token_none("catalogo:escribir"))
+    )
     assert r.status_code == 401
 
 
@@ -55,7 +61,12 @@ def test_put_patch_parcial_y_vacio_422(cliente, emisor):
     assert p.status_code == 200 and p.json()["precio"] == 5200.0
     u = cliente.put(
         f"{URL}/ARR-001",
-        json={"nombre": "Arroz Integral", "descripcion": "Nuevo", "categoria": "granos", "precio": 6000.0},
+        json={
+            "nombre": "Arroz Integral",
+            "descripcion": "Nuevo",
+            "categoria": "granos",
+            "precio": 6000.0,
+        },
         headers=h,
     )
     assert u.status_code == 200 and u.json()["nombre"] == "Arroz Integral"
@@ -74,7 +85,10 @@ def test_borrado_logico_sku_ocupado_y_restauracion(cliente, emisor):
     assert cliente.delete(f"{URL}/ARR-001", headers=eli).status_code == 204
     assert cliente.get(f"{URL}/ARR-001").status_code == 404
     assert cliente.post(URL, json=PROD, headers=esc).status_code == 409
-    assert cliente.get(URL, params={"incluir_inactivos": True}).json()[0]["activo"] is False
+    assert (
+        cliente.get(URL, params={"incluir_inactivos": True}).json()[0]["activo"]
+        is False
+    )
     assert cliente.post(f"{URL}/ARR-001/restauracion", headers=eli).status_code == 200
     assert cliente.post(f"{URL}/ARR-001/restauracion", headers=eli).status_code == 409
 

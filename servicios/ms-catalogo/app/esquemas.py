@@ -26,6 +26,8 @@ class ProductoActualizar(BaseModel):
     def _al_menos_un_campo(self) -> "ProductoActualizar":
         if not self.model_fields_set:
             raise ValueError("Envie al menos un campo para actualizar")
+        if any(getattr(self, campo) is None for campo in self.model_fields_set):
+            raise ValueError("Los campos a actualizar no pueden ser nulos")
         return self
 
 
@@ -38,3 +40,13 @@ class ProductoRespuesta(BaseModel):
     categoria: str
     precio: float
     activo: bool = True
+
+
+class ErrorDeCampo(BaseModel):
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class ErrorDeConsulta(BaseModel):
+    detail: str | list[ErrorDeCampo]

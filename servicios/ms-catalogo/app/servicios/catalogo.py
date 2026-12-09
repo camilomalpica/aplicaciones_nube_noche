@@ -23,13 +23,34 @@ class ServicioCatalogo:
     def ping(self) -> None:
         self._repo.ping()
 
-    def listar(self, categoria, q, precio_min, precio_max, incluir_inactivos, limite, desplazamiento):
-        if precio_min is not None and precio_max is not None and precio_min > precio_max:
+    def listar(
+        self,
+        categoria,
+        q,
+        precio_min,
+        precio_max,
+        incluir_inactivos,
+        limite,
+        desplazamiento,
+    ):
+        if (
+            precio_min is not None
+            and precio_max is not None
+            and precio_min > precio_max
+        ):
             raise FiltroInvalido("precio_min no puede ser mayor que precio_max")
         if limite > self._maximo:
             raise FiltroInvalido(f"limite supera el maximo permitido ({self._maximo})")
         inicio = time.perf_counter()
-        resultado = self._repo.listar(categoria, q, precio_min, precio_max, incluir_inactivos, limite, desplazamiento)
+        resultado = self._repo.listar(
+            categoria,
+            q,
+            precio_min,
+            precio_max,
+            incluir_inactivos,
+            limite,
+            desplazamiento,
+        )
         catalogo_consulta_duracion_segundos.observe(time.perf_counter() - inicio)
         return resultado
 
