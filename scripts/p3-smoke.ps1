@@ -122,7 +122,7 @@ while time.monotonic() < end and not pathlib.Path("/tmp/p3-stop").exists():
 
 function Stop-ReadTraffic {
     param([string] $Name, [string] $Scenario)
-    Invoke-Kube exec "job/$Name" -- python -c 'from pathlib import Path; Path("/tmp/p3-stop").touch()'
+    Invoke-Kube exec "job/$Name" '--' python -c 'from pathlib import Path; Path("/tmp/p3-stop").touch()'
     Invoke-Kube wait --for=condition=Complete "job/$Name" --timeout=60s
     $rows = @(Invoke-Kube logs "job/$Name" | ForEach-Object { $_ | ConvertFrom-Json })
     if ($rows.Count -eq 0) {
@@ -189,7 +189,7 @@ assert status == 401 and headers.get("www-authenticate") == "Bearer", status
 print(json.dumps({"replicas": sorted(replicas), "lectura": 200, "escritura_sin_token": status}))
 '@
 $podNames = @($pods.metadata.name)
-Invoke-Kube exec $podNames[0] -c api -- python -c $checks @podNames |
+Invoke-Kube exec $podNames[0] -c api '--' python -c $checks @podNames |
     Tee-Object -FilePath (Join-Path $EvidenceDirectory 'smoke-a01.json')
 Invoke-Kube logs -l $selector -c api --tail=20 --prefix |
     Set-Content -LiteralPath (Join-Path $EvidenceDirectory 'catalogo-registros.txt') -Encoding utf8
@@ -254,7 +254,7 @@ print(json.dumps(results))
             }
         }
         $results = foreach ($pod in $during) {
-            $status = Invoke-Kube exec $pod.metadata.name -c api -- python -c $dbChecks | ConvertFrom-Json
+            $status = Invoke-Kube exec $pod.metadata.name -c api '--' python -c $dbChecks | ConvertFrom-Json
             [ordered]@{
                 pod = $pod.metadata.name
                 sondas = $status
