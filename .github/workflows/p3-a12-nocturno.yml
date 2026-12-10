@@ -51,16 +51,19 @@ jobs:
       - name: Medir lecturas del catálogo en kind con Locust
         if: env.GRUPO_KUSTOMIZE != ''
         run: |
-          kubectl --context "$KUBE_CONTEXT" -n mercadoandino port-forward svc/ms-catalogo 18001:80 > evidencias-p3/port-forward.txt 2>&1 &
-          tunel=$!
-          trap 'kill "$tunel" 2>/dev/null || true' EXIT
-          for intento in $(seq 1 20); do
-            curl -fsS http://127.0.0.1:18001/health/ready && break
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:18001/health/ready
+          kube=(kubectl --context "$KUBE_CONTEXT" -n mercadoandino)
+          "${kube[@]}" expose deployment ms-catalogo --name=ms-catalogo-carga \
+            --type=NodePort --port=80 --target-port=8001
+          trap '"${kube[@]}" delete service ms-catalogo-carga --ignore-not-found' EXIT
+          node=$(docker inspect andino-control-plane \
+            --format '{{(index .NetworkSettings.Networks "kind").IPAddress}}')
+          port=$("${kube[@]}" get service ms-catalogo-carga -o jsonpath='{.spec.ports[0].nodePort}')
+          host="http://$node:$port"
+          curl --fail --silent --show-error --retry 15 --retry-delay 2 --retry-connrefused --max-time 3 \
+            "$host/health/ready" | tee evidencias-p3/locust-health.json
           uv run --directory servicios/ms-catalogo --locked --python 3.13 locust -f locustfile.py --headless \
-            -u 35 -r 7 -t 45s --host http://127.0.0.1:18001 --csv "$GITHUB_WORKSPACE/evidencias-p3/locust"
+            -u 35 -r 7 -t 45s --host "$host" --only-summary \
+            --csv "$GITHUB_WORKSPACE/evidencias-p3/locust" 2>&1 | tee evidencias-p3/locust.txt
       - name: Ejecutar las doce verificaciones
         if: env.GRUPO_KUSTOMIZE != ''
         env:

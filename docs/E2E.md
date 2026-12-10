@@ -31,7 +31,9 @@ bash scripts/e2e-k8s.sh --catalogo
 | 05–06 | Compra 201 CONFIRMADO, cancelación 200 CANCELADO y respuestas 401 con `WWW-Authenticate` y 403 por el perímetro. |
 | 07–08 | Actualización y reversión con tráfico activo. Carga en kind una segunda etiqueta de catálogo y proporciona su nombre en `E2E_ROLLOUT_IMAGE`. |
 | 09–11 | Reemplazo con tráfico exitoso, circuito de pedidos al interrumpir inventario y NotReady de catálogo con la base caída sin reinicios. |
-| 12 | Búsqueda en Tempo de la traza de compra con tres servicios y lectura de p95 en el archivo `*_stats.csv` de Locust indicado en `E2E_LOCUST_CSV`. |
+| 12 | Traza de compra con tres servicios en Tempo y carga de lectura del catálogo con p95 ≤ 300 ms y cero fallos en el `*_stats.csv` indicado en `E2E_LOCUST_CSV`. |
+
+Para la carga, el flujo nocturno crea un Service NodePort temporal en la red Docker de kind que dirige las peticiones a las réplicas listas del catálogo. Ejecuta Locust con 35 usuarios durante 45 segundos y guarda el CSV y la salida del escenario. La traza corresponde a la compra y el percentil al listado y detalle del catálogo.
 
 Si los nombres de los servicios de plataforma difieren, ajusta `E2E_PERIMETRO`, `E2E_KEYCLOAK`, `E2E_PEDIDOS`, `E2E_TEMPO` o `E2E_LOKI` con nombres alcanzables desde el clúster. El contexto se puede especificar con `E2E_CONTEXT` o `KUBE_CONTEXT`. Si no se define, se usa `kind-andino`. Para ejecutables fuera de PATH, usa `E2E_PYTHON`, `E2E_KUBECTL` y `E2E_DOCKER`.
 

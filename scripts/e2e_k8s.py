@@ -274,11 +274,11 @@ def producto_prueba():
 
 def compra_y_cancelacion(state):
     kget("service", "traefik")
-    token = token_cliente()
+    bearer = token_cliente()
     trace = secrets.token_hex(16)
     response = http(
         PERIMETRO + "/bff/v1/compras", "POST", producto_prueba(),
-        headers=compra_headers(trace), token=token,
+        headers=compra_headers(trace), token=bearer,
     )
     code(response, 201)
     body = response["body"]
@@ -286,7 +286,7 @@ def compra_y_cancelacion(state):
     pedido = body.get("pedido_id")
     expect(pedido, "la compra no informa pedido_id")
     state["trace"] = trace
-    response = http(f"{PERIMETRO}/bff/v1/compras/{pedido}/cancelacion", "PUT", token=token)
+    response = http(f"{PERIMETRO}/bff/v1/compras/{pedido}/cancelacion", "PUT", token=bearer)
     code(response, 200)
     expect(isinstance(response["body"], dict) and response["body"].get("estado") == "CANCELADO", "la cancelación no quedó CANCELADO")
     return "compra 201 CONFIRMADO y cancelación 200 CANCELADO"
@@ -298,7 +298,8 @@ def autenticacion():
     without = http(PERIMETRO + PRODUCTOS, "POST", product)
     code(without, 401)
     expect(without["headers"].get("www-authenticate", "").lower().startswith("bearer"), "falta WWW-Authenticate")
-    code(http(PERIMETRO + PRODUCTOS, "POST", product, token=token_cliente()), 403)
+    bearer = token_cliente()
+    code(http(PERIMETRO + PRODUCTOS, "POST", product, token=bearer), 403)
     return "401 con WWW-Authenticate y 403 con token de cliente"
 
 
@@ -388,7 +389,7 @@ def scale(deployment, replicas_count):
 def dependency():
     original = kget("deployment", "ms-inventario")["spec"]["replicas"]
     expect(original > 0, "inventario debe comenzar disponible")
-    token = token_cliente()
+    bearer = token_cliente()
     attempts = int(os.environ.get("E2E_INTENTOS_CIRCUITO", "6"))
     expect(attempts > 0, "E2E_INTENTOS_CIRCUITO debe ser positivo")
     try:
@@ -397,7 +398,7 @@ def dependency():
         for _ in range(attempts):
             response = http(
                 PEDIDOS + "/api/v1/pedidos", "POST", producto_prueba(),
-                headers=compra_headers(secrets.token_hex(16)), token=token,
+                headers=compra_headers(secrets.token_hex(16)), token=bearer,
             )
             circuit = "circuit" in json.dumps(response["body"]).lower()
             circuit |= bool(response["headers"].get("retry-after"))
@@ -497,9 +498,11 @@ def traces(state):
     with open(LOCUST_CSV, newline="", encoding="utf-8-sig") as data:
         rows = [row for row in csv.DictReader(data) if row.get("Name") == "Aggregated"]
     expect(len(rows) == 1 and int(rows[0]["Request Count"]) >= 10, "informe Locust sin muestra suficiente")
+    failures = int(rows[0]["Failure Count"])
+    expect(failures == 0, f"Locust registró {failures} solicitudes fallidas de catálogo")
     p95 = float(rows[0]["95%"])
     expect(p95 <= 300, f"p95 de Locust de {p95:g} ms sobre el SLO")
-    return f"traza {trace} en {', '.join(sorted(names))}; Locust p95={p95:g} ms"
+    return f"traza {trace} en {', '.join(sorted(names))}; Locust catálogo p95={p95:g} ms, 0 fallos"
 
 
 def main():
