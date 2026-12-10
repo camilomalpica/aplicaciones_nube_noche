@@ -149,7 +149,7 @@ if ($pods.Count -ne 3) {
     throw 'La prueba debe comenzar con las tres réplicas de catálogo.'
 }
 Invoke-Kube get nodes | Tee-Object -FilePath (Join-Path $EvidenceDirectory 'nodos.txt')
-Invoke-Kube get deploy,pods,svc,endpointslice,pvc -o wide |
+Invoke-Kube get 'deploy,pods,svc,endpointslice,pvc' -o wide |
     Tee-Object -FilePath (Join-Path $EvidenceDirectory 'kubectl.txt')
 
 $checks = @'

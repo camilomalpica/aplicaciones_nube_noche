@@ -74,8 +74,8 @@ if ($Action -in @('Deploy', 'All')) {
     $imageId = Invoke-Checked docker @('image', 'inspect', '--format', '{{.Id}}', $Image)
     Invoke-Checked kind @('load', 'docker-image', $Image, '--name', $cluster)
     Invoke-Kube apply -f (Join-Path $manifests 'namespace.yaml')
-    $secret = Invoke-Kube get secret ms-catalogo-secret --ignore-not-found -o name
-    if (-not $secret) {
+    $secretoExistente = Invoke-Kube get secret ms-catalogo-secret --ignore-not-found -o name
+    if (-not $secretoExistente) {
         $password = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
         $manifest = @{
             apiVersion = 'v1'
@@ -103,5 +103,5 @@ if ($Action -in @('Deploy', 'All')) {
         throw 'No se pudo aplicar el Deployment de catálogo.'
     }
     Invoke-Kube rollout status deployment/ms-catalogo --timeout=240s
-    Invoke-Kube get deploy,pods,svc,endpointslice,pvc
+    Invoke-Kube get 'deploy,pods,svc,endpointslice,pvc'
 }
