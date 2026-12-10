@@ -1,5 +1,7 @@
 name: Parcial 3 · A12 integración nocturna
 on:
+  push:
+    branches: ['test/p3-A12-kind']
   schedule:
     - cron: '20 7 * * *'
   workflow_dispatch:
@@ -27,7 +29,24 @@ jobs:
         with:
           install_only: true
           version: v0.32.0
+      - name: Preparar kubectl y registrar versiones
+        run: |
+          mkdir -p evidencias-p3 "$RUNNER_TEMP/p3-bin"
+          # Usa la misma versión de cliente que la imagen del nodo kind.
+          base=https://dl.k8s.io/release/v1.36.1/bin/linux/amd64
+          curl -fsSL "$base/kubectl" -o "$RUNNER_TEMP/p3-bin/kubectl"
+          hash=$(curl -fsSL "$base/kubectl.sha256")
+          echo "$hash  $RUNNER_TEMP/p3-bin/kubectl" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/p3-bin/kubectl"
+          echo "$RUNNER_TEMP/p3-bin" >> "$GITHUB_PATH"
+          {
+            git rev-parse HEAD
+            kind version
+            docker version --format '{{.Server.Version}}'
+            "$RUNNER_TEMP/p3-bin/kubectl" version --client
+          } | tee evidencias-p3/versiones.txt
       - name: Crear clúster y desplegar
+        id: desplegar
         run: |
           make cluster
           make desplegar
@@ -37,7 +56,7 @@ jobs:
           ./scripts/p3-smoke.ps1 -ProbarRecuperacion -ProbarBase -ProbarRollout -EvidenceDirectory evidencias-p3
       - name: Esperar a observabilidad
         run: |
-          for recurso in deployment/cliente-e2e daemonset/otel-collector deployment/tempo deployment/loki deployment/prometheus; do
+          for recurso in deployment/cliente-e2e daemonset/otel-collector deployment/tempo deployment/loki deployment/prometheus deployment/grafana; do
             kubectl --context "$KUBE_CONTEXT" -n mercadoandino rollout status "$recurso" --timeout=180s
           done
       - name: Verificar catálogo y señales de extremo a extremo
@@ -45,11 +64,12 @@ jobs:
           mkdir -p evidencias-p3
           bash scripts/e2e-k8s.sh --catalogo | tee evidencias-p3/e2e-catalogo.txt
       - uses: astral-sh/setup-uv@v7
-        if: env.GRUPO_KUSTOMIZE != ''
+        if: ${{ !cancelled() && steps.desplegar.outcome == 'success' }}
+        id: preparar-uv
         with:
           version: '0.13.13'
       - name: Medir lecturas del catálogo en kind con Locust
-        if: env.GRUPO_KUSTOMIZE != ''
+        if: ${{ !cancelled() && steps.preparar-uv.outcome == 'success' }}
         run: |
           kube=(kubectl --context "$KUBE_CONTEXT" -n mercadoandino)
           "${kube[@]}" expose deployment ms-catalogo --name=ms-catalogo-carga \
@@ -76,7 +96,10 @@ jobs:
         if: always()
         run: |
           mkdir -p evidencias-p3
-          kubectl --context "$KUBE_CONTEXT" -n mercadoandino get deploy,pods,svc -o wide > evidencias-p3/kind.txt
+          kubectl --context "$KUBE_CONTEXT" -n mercadoandino get deploy,daemonset,pods,svc,endpointslice -o wide \
+            > evidencias-p3/kind.txt 2>&1 || true
+          kubectl --context "$KUBE_CONTEXT" -n mercadoandino get events --sort-by=.lastTimestamp \
+            > evidencias-p3/eventos.txt 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
